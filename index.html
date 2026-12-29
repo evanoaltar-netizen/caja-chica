@@ -97,7 +97,7 @@ tfoot td{font-weight:800;border-bottom:0}
       <div class="top"><b>Agro Organic · Caja chica</b><select class="who" id="who" aria-label="Quién registra"></select></div>
       <h1>Liquidación en curso</h1>
       <div class="sum"><span class="big" id="bigTotal">Q0.00</span><span class="sub" id="count"></span></div>
-      <div class="tabs"><button class="tab" id="tList" aria-pressed="true">Facturas</button><button class="tab" id="tExp" aria-pressed="false">Liquidar</button></div>
+      <div class="tabs"><button class="tab" id="tList" aria-pressed="true">Facturas</button><button class="tab" id="tExp" aria-pressed="false">Liquidar</button><button class="tab" id="tHist" aria-pressed="false">Historial</button></div>
     </header>
     <ul class="list" id="list"></ul>
   </section>
@@ -153,6 +153,23 @@ tfoot td{font-weight:800;border-bottom:0}
     <button class="btn solid hidden" id="bCloseOk">Confirmar: cerrar y empezar una nueva</button>
     <div id="expMsg"></div>
   </section>
+
+  <section id="vHist" class="hidden">
+    <button class="back" id="bBack4">‹ Volver</button>
+    <h1>Historial de liquidaciones</h1>
+    <div id="histMsg"></div>
+    <ul class="list" id="histList"></ul>
+  </section>
+
+  <section id="vLiq" class="hidden">
+    <button class="back" id="bBack5">‹ Historial</button>
+    <h1 id="lTitle"></h1>
+    <div class="sum"><span class="big" id="lTotal"></span><span class="sub" id="lCount"></span></div>
+    <div class="meta" id="lMeta"></div>
+    <button class="btn solid" id="bLiqXls">Descargar Excel</button>
+    <div id="liqMsg"></div>
+    <ul class="list" id="liqList"></ul>
+  </section>
 </div>
 
 <input type="file" id="file" accept="image/*" capture="environment" class="hidden">
@@ -170,7 +187,7 @@ const icoFuel='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const icoBag='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/></svg>';
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 
-let PIN=ls.get('cc_pin')||'', CFG=null, rows=[], view='pin', photo=null, qrInfo=null, busy=false, detId=null;
+let PIN=ls.get('cc_pin')||'', CFG=null, rows=[], view='pin', photo=null, qrInfo=null, busy=false, detId=null, hist=[], liqId=null, detFrom='list';
 
 const API='https://script.google.com/macros/s/AKfycbxVp5eu2xhBv-EWfSr5TOywxxtkNea6NhgK3oayd1zDPSI6p8TrIecE-AVTOsyIePK0/exec';
 async function call(fn,...args){
@@ -186,8 +203,8 @@ function msg(el,cls,t){$(el).innerHTML=t?'<div class="'+cls+'">'+esc(t)+'</div>'
 
 function show(v){
   view=v;
-  ['vPin','vList','vNew','vExp','vDet'].forEach(id=>$(id).classList.add('hidden'));
-  $({pin:'vPin',list:'vList',new:'vNew',exp:'vList',det:'vDet'}[v]).classList.remove('hidden');
+  ['vPin','vList','vNew','vExp','vDet','vHist','vLiq'].forEach(id=>$(id).classList.add('hidden'));
+  $({pin:'vPin',list:'vList',new:'vNew',exp:'vList',det:'vDet',hist:'vHist',liq:'vLiq'}[v]).classList.remove('hidden');
   if(v==='exp'){$('vList').classList.add('hidden');$('vExp').classList.remove('hidden')}
   $('tList').setAttribute('aria-pressed',v==='list');$('tExp').setAttribute('aria-pressed',v==='exp');
   const f=$('fab');
@@ -210,16 +227,21 @@ async function boot(){
   }catch(e){PIN='';ls.set('cc_pin','');show('pin');msg('pinErr','warn',e.message)}
 }
 
-function renderList(){
-  const s=rows.slice().sort((a,b)=>b.fecha.localeCompare(a.fecha));
+const icoFile='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>';
+const nFact=n=>n+(n===1?' factura':' facturas');
+function rowsHtml(list){
+  const s=list.slice().sort((a,b)=>b.fecha.localeCompare(a.fecha));
   let last='',h='';
   for(const r of s){
     if(r.fecha!==last){last=r.fecha;h+='<li class="day">'+esc(dmy(r.fecha))+'</li>'}
     h+='<li class="row" data-id="'+esc(r.id)+'"><div class="ico">'+(fuel(r.desc)?icoFuel:icoBag)+'</div><div><div class="d">'+esc(r.desc)+'</div><div class="m">'+esc(r.prov)+' · '+esc(r.por)+'</div></div><div class="q">'+esc(q(r.total))+(r.idp?'<small>IDP '+esc(q(r.idp))+'</small>':'')+'</div></li>';
   }
-  $('list').innerHTML=h||'<li class="empty">Sin facturas todavía. Toque el botón para fotografiar la primera.</li>';
+  return h;
+}
+function renderList(){
+  $('list').innerHTML=rowsHtml(rows)||'<li class="empty">Sin facturas todavía. Toque el botón para fotografiar la primera.</li>';
   const t=rows.reduce((a,r)=>a+Number(r.total),0);
-  $('bigTotal').textContent=q(t);$('count').textContent=rows.length+(rows.length===1?' factura':' facturas');
+  $('bigTotal').textContent=q(t);$('count').textContent=nFact(rows.length);
   renderExp();
 }
 
@@ -317,12 +339,46 @@ async function save(){
   busy=false;$('fab').disabled=false;$('fabT').textContent=view==='list'?'Fotografiar factura':'Guardar factura';
 }
 
-function openDet(id){
-  const r=rows.find(x=>x.id===id);if(!r)return;detId=id;
+/* --- historial de liquidaciones --- */
+const liqName=id=>dmy(id.slice(0,10))+id.slice(10);
+async function openHist(){
+  show('hist');renderHist();
+  msg('histMsg','good',hist.length?'':'Cargando historial…');
+  try{hist=await call('apiHist',PIN);msg('histMsg');renderHist(true)}
+  catch(e){msg('histMsg','warn',e.message)}
+}
+function renderHist(loaded){
+  $('histList').innerHTML=hist.map(l=>'<li class="row" data-id="'+esc(l.id)+'"><div class="ico">'+icoFile+'</div><div><div class="d">'+esc(liqName(l.id))+'</div><div class="m">'+nFact(l.facturas.length)+(l.por?' · Cerró '+esc(l.por):'')+'</div></div><div class="q">'+esc(q(l.total))+'</div></li>').join('')||
+    (loaded?'<li class="empty">Todavía no hay liquidaciones cerradas.</li>':'');
+}
+function openLiq(id){
+  const l=hist.find(x=>x.id===id);if(!l)return;liqId=id;
+  $('lTitle').textContent='Liquidación '+liqName(id);
+  $('lTotal').textContent=q(l.total);$('lCount').textContent=nFact(l.facturas.length);
+  const c=l.cerrada.split(' '),f=l.facturas.map(r=>r.fecha).filter(Boolean).sort(),m=[['Cerrada',dmy(c[0])+(c[1]?' '+c[1]:'')]];
+  if(l.por)m.push(['Cerró',l.por]);
+  if(f.length)m.push(['Facturas del',dmy(f[0])+' al '+dmy(f[f.length-1])]);
+  if(l.idp)m.push(['IDP',q(l.idp)]);
+  $('lMeta').innerHTML=m.map(x=>'<span>'+esc(x[0])+'</span><b>'+esc(x[1])+'</b>').join('');
+  $('liqList').innerHTML=rowsHtml(l.facturas);
+  msg('liqMsg');show('liq');
+}
+async function liqXls(){
+  if(busy)return;busy=true;$('bLiqXls').disabled=true;msg('liqMsg','good','Buscando Excel…');
+  const id=liqId;
+  try{const r=await call('apiHistXls',PIN,id);download(r.name,r.b64);if(liqId===id)msg('liqMsg','good',r.name+' descargado.')}
+  catch(e){if(liqId===id)msg('liqMsg','warn',e.message)}
+  busy=false;$('bLiqXls').disabled=false;
+}
+
+function openDet(id,from){
+  detFrom=from||'list';
+  const src=detFrom==='liq'?(hist.find(x=>x.id===liqId)||{facturas:[]}).facturas:rows;
+  const r=src.find(x=>x.id===id);if(!r)return;detId=id;
   $('dTitle').textContent=r.desc;
   const f=[['Proveedor',r.prov],['NIT',r.nit],['Serie',r.serie],['Número',r.num],['Fecha',dmy(r.fecha)],['Total',q(r.total)],['IDP',r.idp?q(r.idp):'—'],['Uso',r.uso],['Norma',r.norma],['Registró',r.por+' · '+r.registrado],['QR',r.qr||'—']];
   $('dMeta').innerHTML=f.map(x=>'<span>'+esc(x[0])+'</span><b>'+esc(x[1])+'</b>').join('')+(r.foto?'<span>Foto</span><b><a href="'+esc(r.foto)+'" target="_blank" rel="noopener">Ver en Drive</a></b>':'');
-  $('bDel').classList.remove('hidden');$('bDelOk').classList.add('hidden');
+  $('bDel').classList.toggle('hidden',detFrom==='liq');$('bDelOk').classList.add('hidden');
   show('det');
 }
 
@@ -335,9 +391,9 @@ function download(name,b64){
 async function doExport(close){
   if(busy)return;busy=true;msg('expMsg','good','Generando Excel…');
   try{
-    const r=await call('apiExport',PIN,close);
+    const r=await call('apiExport',PIN,close,$('who').value);
     download(r.name,r.b64);
-    msg('expMsg','good',r.name+' listo. También quedó guardado en la carpeta del Drive.'+(r.cerrada?' Liquidación cerrada.':''));
+    msg('expMsg','good',r.name+' listo. También quedó guardado en la carpeta del Drive.'+(r.cerrada?' Liquidación cerrada; la encuentra en Historial.':''));
     if(r.cerrada){rows=[];renderList()}
   }catch(e){msg('expMsg','warn',e.message)}
   busy=false;$('bCloseOk').classList.add('hidden');$('bClose').classList.remove('hidden');
@@ -356,7 +412,13 @@ $('tList').addEventListener('click',()=>show('list'));
 $('tExp').addEventListener('click',()=>{renderExp();msg('expMsg');show('exp')});
 $('bBack').addEventListener('click',()=>show('list'));
 $('bBack2').addEventListener('click',()=>show('list'));
-$('bBack3').addEventListener('click',()=>show('list'));
+$('bBack3').addEventListener('click',()=>show(detFrom));
+$('tHist').addEventListener('click',openHist);
+$('bBack4').addEventListener('click',()=>show('list'));
+$('bBack5').addEventListener('click',()=>show('hist'));
+$('histList').addEventListener('click',e=>{const li=e.target.closest('.row');if(li)openLiq(li.dataset.id)});
+$('liqList').addEventListener('click',e=>{const li=e.target.closest('.row');if(li)openDet(li.dataset.id,'liq')});
+$('bLiqXls').addEventListener('click',liqXls);
 $('bDel').addEventListener('click',()=>{$('bDel').classList.add('hidden');$('bDelOk').classList.remove('hidden')});
 $('bDelOk').addEventListener('click',async()=>{try{rows=await call('apiDelete',PIN,detId);renderList();show('list');toast('Factura eliminada')}catch(e){toast(e.message)}});
 $('bXls').addEventListener('click',()=>doExport(false));
